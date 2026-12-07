@@ -123,6 +123,8 @@ pub(crate) fn picker_accept_value(state: &mut AppState, value: &str) -> Vec<Effe
         // Chosen from the picker (also the Settings row): kept in config.toml,
         // unlike `:theme`, which tries one for this session.
         PickerKind::Theme => return super::apply_setting(state, "ui.theme", value),
+        // `cli.rs` waits for this before it starts `bw`.
+        PickerKind::Account => state.chosen_account = Some(value.to_owned()),
         PickerKind::FieldType => {
             if let Some(editor) = &mut state.editor
                 && let Some(row) = editor.rows.get(editor.row)

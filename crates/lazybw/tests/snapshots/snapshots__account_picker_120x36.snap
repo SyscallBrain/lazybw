@@ -1,0 +1,77 @@
+---
+source: crates/lazybw/tests/snapshots.rs
+expression: "render(&state, 120, 36)"
+---
+ 󰍁 lazybw                                                             you@example.com │ vault.bitwarden.eu │ ⠋ starting 
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                       ╻  ┏━┓╺━┓╻ ╻┏┓ ╻ ╻                                               
+                              ╭ Account ────────────────────────────────────────────────╮                               
+                              │▌  personal                        ~/.config/bw-personal │                               
+                              │   work                            bw default            │                               
+                              │                                                         │                               
+                              │                                                         │                               
+                              ╰─────────────────────────────────────────────────────────╯                               
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+ NORMAL  Starting                                                                                          2 min ago 
+                                                                                                                        
+styles:
+00:cd7883f1761f8d86
+01:83ec379c873aca7b
+02:83ec379c873aca7b
+03:83ec379c873aca7b
+04:83ec379c873aca7b
+05:83ec379c873aca7b
+06:83ec379c873aca7b
+07:83ec379c873aca7b
+08:83ec379c873aca7b
+09:83ec379c873aca7b
+10:83ec379c873aca7b
+11:83ec379c873aca7b
+12:83ec379c873aca7b
+13:83ec379c873aca7b
+14:b9f842fe51fd5622
+15:dcb3a606683a92d2
+16:95e2d3798a08b06d
+17:bff8e174176bd802
+18:b14737ccaa06688f
+19:b14737ccaa06688f
+20:84539380507ca86a
+21:bb38b0b80c93099e
+22:83ec379c873aca7b
+23:83ec379c873aca7b
+24:83ec379c873aca7b
+25:83ec379c873aca7b
+26:83ec379c873aca7b
+27:83ec379c873aca7b
+28:83ec379c873aca7b
+29:83ec379c873aca7b
+30:83ec379c873aca7b
+31:83ec379c873aca7b
+32:83ec379c873aca7b
+33:83ec379c873aca7b
+34:936a701ccdcef2c3
+35:ad0696d4f8ac6d6b

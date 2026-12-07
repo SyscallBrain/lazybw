@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Several Bitwarden accounts. Each `[[accounts]]` table in `config.toml`
+  names a `bw` data directory (`BITWARDENCLI_APPDATA_DIR`) and, optionally, a
+  `bw` path. With two or more, lazybw asks which one to open at start-up;
+  `lazybw --account NAME` opens one directly, and `lazybw doctor` reports on
+  it.
+
 ## [1.3.0] - 2026-12-01
 
 ### Added

@@ -104,6 +104,35 @@ fn esc_closes_every_overlay() {
     }
 }
 
+fn account_picker() -> PickerState {
+    let mut picker = picker();
+    picker.title = "Account".into();
+    picker.kind = PickerKind::Account;
+    picker
+}
+
+#[test]
+fn the_account_picker_hands_the_choice_to_start_up() {
+    let mut s = state();
+    s.enter_session(SessionPhase::Starting);
+    s.open(account_picker());
+    let effects = keys(&mut s, "<Down><CR>");
+    assert!(effects.is_empty(), "picking an account must not reach bw: {effects:?}");
+    assert!(s.overlay.is_none());
+    assert_eq!(s.chosen_account.as_deref(), Some("rose-pine"));
+    assert_eq!(s.session, SessionPhase::Starting);
+}
+
+#[test]
+fn closing_the_account_picker_chooses_nothing() {
+    let mut s = state();
+    s.enter_session(SessionPhase::Starting);
+    s.open(account_picker());
+    keys(&mut s, "<Esc>");
+    assert!(s.overlay.is_none());
+    assert!(s.chosen_account.is_none());
+}
+
 #[test]
 fn opening_an_overlay_replaces_the_open_one() {
     let mut s = state();
