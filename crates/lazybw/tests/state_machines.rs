@@ -104,6 +104,35 @@ fn esc_closes_every_overlay() {
     }
 }
 
+fn account_picker() -> PickerState {
+    let mut picker = picker();
+    picker.title = "Account".into();
+    picker.kind = PickerKind::Account;
+    picker
+}
+
+#[test]
+fn the_account_picker_hands_the_choice_to_start_up() {
+    let mut s = state();
+    s.enter_session(SessionPhase::Starting);
+    s.open(account_picker());
+    let effects = keys(&mut s, "<Down><CR>");
+    assert!(effects.is_empty(), "picking an account must not reach bw: {effects:?}");
+    assert!(s.overlay.is_none());
+    assert_eq!(s.chosen_account.as_deref(), Some("rose-pine"));
+    assert_eq!(s.session, SessionPhase::Starting);
+}
+
+#[test]
+fn closing_the_account_picker_chooses_nothing() {
+    let mut s = state();
+    s.enter_session(SessionPhase::Starting);
+    s.open(account_picker());
+    keys(&mut s, "<Esc>");
+    assert!(s.overlay.is_none());
+    assert!(s.chosen_account.is_none());
+}
+
 #[test]
 fn opening_an_overlay_replaces_the_open_one() {
     let mut s = state();
@@ -396,6 +425,32 @@ fn a_startup_error_is_not_replaced_by_the_cli_answer() {
     let effects = keys(&mut s, "r");
     assert!(effects.iter().any(|e| matches!(e, Effect::StartBackend { .. })));
     assert_eq!(s.session, SessionPhase::Starting);
+}
+
+#[tokio::test]
+async fn a_retry_after_a_config_error_asks_for_a_restart_once_accounts_appear() {
+    // Start-up skipped the account; a retry would start bw without one.
+    let dir = tempfile::TempDir::new().unwrap();
+    let file = dir.path().join("config.toml");
+    std::fs::write(&file, "[[accounts]]\nname = \"home\"\n").unwrap();
+    let mut s = starting();
+    s.paths = Paths { config_dir: dir.path().into(), state_dir: dir.path().into() };
+    s.account_skipped = true;
+    s.enter_session(SessionPhase::Failed(Box::new(error_screen("Configuration error"))));
+    let mut app = lazybw::app::App::new(s);
+    // `update` itself only asks for the start; the effect reads the file.
+    let effects = update(&mut app.state, Msg::key("r").remove(0));
+    assert!(effects.iter().any(|e| matches!(e, Effect::StartBackend { .. })), "{effects:?}");
+    app.run_effects(effects).await;
+    assert!(app.state.pending.is_empty());
+    assert!(app.state.error().is_some_and(|e| !e.retry && e.title.contains("Restart")));
+
+    // Without accounts the start goes ahead as before (and, with no bw in
+    // this test, ends on the usual "unavailable" screen).
+    std::fs::write(&file, "").unwrap();
+    app.state.enter_session(SessionPhase::Failed(Box::new(error_screen("Configuration error"))));
+    app.keys("r").await;
+    assert!(app.state.error().is_some_and(|e| e.title.contains("unavailable")));
 }
 
 #[test]

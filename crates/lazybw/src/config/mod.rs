@@ -264,6 +264,22 @@ impl Default for BwConfig {
     }
 }
 
+/// `[[accounts]]`: one Bitwarden account. `bw` keeps one logged-in account
+/// per data directory, so each account names its own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "snake_case")]
+pub struct AccountConfig {
+    /// The name shown in the account picker and given to `--account`.
+    pub name: String,
+    /// `bw`'s data directory (`BITWARDENCLI_APPDATA_DIR`); empty means
+    /// `bw`'s own default.
+    #[serde(default)]
+    pub data_dir: String,
+    /// Path to the CLI for this account; empty means `bw.path`.
+    #[serde(default)]
+    pub bw_path: String,
+}
+
 /// `[ui]`
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "snake_case")]
@@ -509,9 +525,17 @@ pub struct Config {
     pub editor: EditorConfig,
     /// `[keys]`
     pub keys: KeysConfig,
+    /// `[[accounts]]`
+    pub accounts: Vec<AccountConfig>,
 }
 
 impl Config {
+    /// The account called `name`.
+    #[must_use]
+    pub fn account(&self, name: &str) -> Option<&AccountConfig> {
+        self.accounts.iter().find(|account| account.name == name)
+    }
+
     /// Parses configuration text, returning the config and warnings for
     /// unknown keys.
     pub fn from_toml(text: &str) -> Result<(Self, Vec<String>), ConfigError> {
@@ -571,6 +595,13 @@ impl Config {
         }
         if self.keys.leader.trim().is_empty() {
             errors.push("keys.leader cannot be empty".to_owned());
+        }
+        for (i, account) in self.accounts.iter().enumerate() {
+            if account.name.trim().is_empty() {
+                errors.push(format!("accounts[{i}].name cannot be empty"));
+            } else if self.accounts[..i].iter().any(|a| a.name == account.name) {
+                errors.push(format!("account \"{}\" is defined twice", account.name));
+            }
         }
         errors
     }
@@ -766,6 +797,34 @@ mod tests {
         assert_eq!(warnings.len(), 2);
         assert!(warnings.iter().any(|w| w.contains("ui.future_option")));
         assert!(warnings.iter().any(|w| w.contains("mystery")));
+    }
+
+    #[test]
+    fn accounts_parse_and_validate() {
+        let text = "[[accounts]]\nname = \"home\"\ndata_dir = \"~/.config/vw\"\n\
+                    bw_path = \"/opt/bw\"\n\n[[accounts]]\nname = \"work\"\n";
+        let (config, warnings) = Config::from_toml(text).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(config.accounts.len(), 2);
+        assert_eq!(config.account("home").unwrap().data_dir, "~/.config/vw");
+        assert_eq!(config.account("home").unwrap().bw_path, "/opt/bw");
+        assert_eq!(config.account("work").unwrap().data_dir, "");
+        assert!(config.account("other").is_none());
+        assert!(config.validate().is_empty());
+    }
+
+    #[test]
+    fn accounts_reject_typos_empty_and_duplicate_names() {
+        let err =
+            Config::from_toml("[[accounts]]\nname = \"home\"\ndatadir = \"x\"\n").unwrap_err();
+        assert!(err.summary().contains("datadir"), "{}", err.summary());
+
+        let (config, _) =
+            Config::from_toml("[[accounts]]\nname = \"a\"\n[[accounts]]\nname = \"a\"\n").unwrap();
+        assert_eq!(config.validate(), vec!["account \"a\" is defined twice".to_owned()]);
+
+        let (config, _) = Config::from_toml("[[accounts]]\nname = \" \"\n").unwrap();
+        assert_eq!(config.validate(), vec!["accounts[0].name cannot be empty".to_owned()]);
     }
 
     #[test]

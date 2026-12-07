@@ -72,4 +72,13 @@ defaults = true
 # [keys.list]
 # "<Del>" = "item.trash"
 # "dd" = "noop"
+
+# Several Bitwarden accounts: one [[accounts]] table each. With two or more,
+# lazybw asks which one to open at start-up; `lazybw --account NAME` skips it.
+# [[accounts]]
+# name = "personal"
+# data_dir = "~/.config/bw-personal"  # bw's BITWARDENCLI_APPDATA_DIR; empty = bw's default
+# bw_path = ""                        # empty = bw.path
+# [[accounts]]
+# name = "work"
 ```

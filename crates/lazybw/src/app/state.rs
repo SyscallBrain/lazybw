@@ -1004,6 +1004,8 @@ pub enum PickerKind {
     CardBrand,
     /// Card expiry month.
     ExpMonth,
+    /// Account to start with (`[[accounts]]`), before `bw` starts.
+    Account,
 }
 
 /// A picker overlay.
@@ -1860,6 +1862,11 @@ pub struct AppState {
     pub folds_restored: bool,
     /// The configured theme while a theme preview runs (picker, `:theme`).
     pub theme_preview_from: Option<String>,
+    /// The account picked at start-up, until the main loop takes it.
+    pub chosen_account: Option<String>,
+    /// Start-up skipped the account because a configuration error came
+    /// first: `bw` talks to no account until lazybw starts again.
+    pub account_skipped: bool,
     /// Terminal size (cols, rows).
     pub size: (u16, u16),
     /// Fixed clock.
@@ -2028,6 +2035,8 @@ impl AppState {
             full_redraw: false,
             folds_restored: false,
             theme_preview_from: None,
+            chosen_account: None,
+            account_skipped: false,
             size,
             now,
             started: Instant::now(),

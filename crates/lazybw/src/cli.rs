@@ -15,6 +15,9 @@ use std::time::Duration;
 #[derive(Debug, Parser)]
 #[command(name = "lazybw", version, about = "A keyboard-first terminal UI for the Bitwarden vault")]
 pub struct Cli {
+    /// Start with this account from `[[accounts]]` instead of asking.
+    #[arg(long, value_name = "NAME")]
+    pub account: Option<String>,
     /// Run a subcommand instead of the TUI.
     #[command(subcommand)]
     pub command: Option<Command>,
@@ -71,8 +74,55 @@ pub fn run() -> color_eyre::Result<()> {
         Some(Command::Config { path, print_default, check }) => {
             run_config(path, print_default, check)
         }
-        Some(Command::Doctor) => run_doctor(),
-        None => run_tui(),
+        Some(Command::Doctor) => run_doctor(cli.account.as_deref()),
+        None => run_tui(cli.account),
+    }
+}
+
+/// Which account to start with.
+#[derive(Debug, PartialEq, Eq)]
+enum AccountChoice<'a> {
+    /// No `[[accounts]]`: `bw` as it is set up.
+    Default,
+    /// This account.
+    Use(&'a crate::config::AccountConfig),
+    /// Several accounts and no `--account`: ask.
+    Ask,
+}
+
+/// Decides the account from the configuration and `--account`; the error
+/// is shown to the user.
+fn choose_account<'a>(
+    config: &'a Config,
+    requested: Option<&str>,
+) -> Result<AccountChoice<'a>, String> {
+    match (requested, config.accounts.as_slice()) {
+        (Some(name), []) => {
+            Err(format!("--account {name}: no accounts are configured ([[accounts]])"))
+        }
+        (Some(name), accounts) => config.account(name).map(AccountChoice::Use).ok_or_else(|| {
+            let names: Vec<&str> = accounts.iter().map(|a| a.name.as_str()).collect();
+            format!("--account {name}: no such account (configured: {})", names.join(", "))
+        }),
+        (None, []) => Ok(AccountChoice::Default),
+        (None, [only]) => Ok(AccountChoice::Use(only)),
+        (None, _) => Ok(AccountChoice::Ask),
+    }
+}
+
+/// Points every `bw` at the account's data directory and returns the `bw`
+/// path to look for.
+fn apply_account(config: &Config, account: Option<&crate::config::AccountConfig>) -> String {
+    let Some(account) = account else { return config.bw.path.clone() };
+    let data_dir = account.data_dir.trim();
+    crate::bw::subprocess::set_data_dir(
+        (!data_dir.is_empty())
+            .then(|| PathBuf::from(crate::app::update::shellexpand_home(data_dir))),
+    );
+    if account.bw_path.trim().is_empty() {
+        config.bw.path.clone()
+    } else {
+        crate::app::update::shellexpand_home(account.bw_path.trim())
     }
 }
 
@@ -251,7 +301,7 @@ fn run_config(path: bool, print_default: bool, check: bool) -> color_eyre::Resul
     Ok(())
 }
 
-fn run_doctor() -> color_eyre::Result<()> {
+fn run_doctor(requested: Option<&str>) -> color_eyre::Result<()> {
     let paths = Paths::resolve();
     let (config, _warnings, _error) = load();
     println!("lazybw doctor");
@@ -261,7 +311,24 @@ fn run_doctor() -> color_eyre::Result<()> {
     println!("log          {}", paths.log_file().display());
     println!("theme        {}", config.ui.theme);
     println!("icons        {}", config.ui.icons.label());
-    match locate::locate(&config.bw.path) {
+    let account = match choose_account(&config, requested) {
+        Ok(AccountChoice::Use(account)) => {
+            println!("profile      {}", account.name);
+            Some(account)
+        }
+        Ok(AccountChoice::Ask) => {
+            let names: Vec<&str> = config.accounts.iter().map(|a| a.name.as_str()).collect();
+            println!("profile      none chosen (--account {})", names.join(" | "));
+            None
+        }
+        Ok(AccountChoice::Default) => None,
+        Err(err) => {
+            println!("profile      {err}");
+            None
+        }
+    };
+    let bw_path = apply_account(&config, account);
+    match locate::locate(&bw_path) {
         Ok(location) => {
             println!("bw           {}", location.path.display());
             println!("bw version   {}", location.capabilities.version);
@@ -321,7 +388,7 @@ fn futures_status(path: &std::path::Path) -> Result<crate::bw::models::Status, S
 // TUI
 // ---------------------------------------------------------------------------
 
-fn run_tui() -> color_eyre::Result<()> {
+fn run_tui(account: Option<String>) -> color_eyre::Result<()> {
     // `harden_process` restores the default SIGPIPE so `lazybw keys | head`
     // ends quietly. The TUI must not die on one: a write to a `bw` that has
     // just exited would kill it with the terminal still in raw mode. Ignored,
@@ -341,7 +408,7 @@ fn run_tui() -> color_eyre::Result<()> {
         tracing::info!(swept, "removed temporary files left by an earlier crash");
     }
     let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
-    let result = runtime.block_on(run_tui_async());
+    let result = runtime.block_on(run_tui_async(account));
     match &result {
         Ok(()) => tracing::info!("lazybw exited"),
         Err(err) => tracing::error!(%err, "lazybw exited with an error"),
@@ -399,7 +466,7 @@ fn startup() -> Startup {
     Startup { config, theme, keymap, paths, warnings, error }
 }
 
-async fn run_tui_async() -> color_eyre::Result<()> {
+async fn run_tui_async(requested_account: Option<String>) -> color_eyre::Result<()> {
     let Startup { config, mut theme, keymap, paths, warnings, error } = startup();
     theme.transparent = config.ui.transparent;
     theme.resolve(crate::theme::truecolor_available(), crate::theme::no_color());
@@ -458,11 +525,58 @@ async fn run_tui_async() -> color_eyre::Result<()> {
     }
     redraw_now(&mut app, &mut terminal)?;
 
-    let (location, locate_error) =
-        match locate::locate_cached(&config.bw.path, Some(&paths.bw_version_file())) {
+    // The account decides `bw`'s data directory (and maybe which `bw`), so
+    // it is settled before anything starts `bw`.
+    let account = if app.state.error().is_some() {
+        app.state.account_skipped = true;
+        None
+    } else {
+        match choose_account(&config, requested_account.as_deref()) {
+            Ok(AccountChoice::Default) => None,
+            Ok(AccountChoice::Use(account)) => Some(account),
+            Ok(AccountChoice::Ask) => {
+                let picked = pick_account(
+                    &mut app,
+                    &mut terminal,
+                    &mut input_rx,
+                    &config.accounts,
+                    &mut sigterm,
+                    &mut sighup,
+                )
+                .await?;
+                if picked.is_none() {
+                    app.state.quit = true;
+                }
+                picked.and_then(|name| config.account(&name))
+            }
+            Err(message) => {
+                app.state.enter_session(SessionPhase::Failed(Box::new(
+                    crate::app::state::ErrorScreen {
+                        title: "Unknown account".to_owned(),
+                        lines: vec![message],
+                        detail: Vec::new(),
+                        actions: "e edit config   q quit".to_owned(),
+                        retry: false,
+                        open_file: Some(paths.config_file()),
+                    },
+                )));
+                None
+            }
+        }
+    };
+    if let Some(account) = account {
+        tracing::info!(account = %account.name, "account chosen");
+    }
+    let bw_path = apply_account(&config, account);
+
+    let (location, locate_error) = if app.state.quit {
+        (None, None)
+    } else {
+        match locate::locate_cached(&bw_path, Some(&paths.bw_version_file())) {
             Ok(location) => (Some(location), None),
             Err(err) => (None, Some(err)),
-        };
+        }
+    };
     match (&location, &locate_error) {
         (Some(location), _) => tracing::info!(
             path = %location.path.display(),
@@ -502,11 +616,15 @@ async fn run_tui_async() -> color_eyre::Result<()> {
     }
     redraw_now(&mut app, &mut terminal)?;
 
-    let start_effects = app.start();
+    let start_effects = if app.state.quit { Vec::new() } else { app.start() };
     let mut pending = app.run_effects(start_effects).await;
     let mut result: color_eyre::Result<()> = Ok(());
 
     'outer: loop {
+        // Checked first: closing the account picker quits before the loop.
+        if app.state.quit {
+            break;
+        }
         let key_deadline = app.state.key_deadline();
         tokio::select! {
             maybe = input_rx.recv() => {
@@ -575,9 +693,6 @@ async fn run_tui_async() -> color_eyre::Result<()> {
                 break 'outer;
             }
         }
-        if app.state.quit {
-            break;
-        }
     }
     if config.security.clear_clipboard_on_exit {
         app.state.clipboard.clear_ours();
@@ -589,6 +704,54 @@ async fn run_tui_async() -> color_eyre::Result<()> {
     drop(terminal_guard);
     input_thread.stop();
     result
+}
+
+/// Shows the account picker over the starting screen and waits for a choice.
+/// `None` when the user closes it or lazybw is told to stop.
+async fn pick_account(
+    app: &mut App,
+    terminal: &mut ratatui::DefaultTerminal,
+    input_rx: &mut tokio::sync::mpsc::Receiver<Msg>,
+    accounts: &[crate::config::AccountConfig],
+    sigterm: &mut tokio::signal::unix::Signal,
+    sighup: &mut tokio::signal::unix::Signal,
+) -> color_eyre::Result<Option<String>> {
+    use crate::app::state::{PickerEntry, PickerKind, PickerState};
+    let entries = accounts
+        .iter()
+        .map(|account| PickerEntry {
+            label: account.name.clone(),
+            note: if account.data_dir.trim().is_empty() {
+                "bw default".to_owned()
+            } else {
+                account.data_dir.clone()
+            },
+            filter: account.name.clone(),
+            value: account.name.clone(),
+            accelerator: None,
+        })
+        .collect();
+    app.state.open(PickerState::new("Account", PickerKind::Account, entries));
+    app.state.dirty = true;
+    loop {
+        redraw_now(app, terminal)?;
+        tokio::select! {
+            maybe = input_rx.recv() => {
+                let Some(msg) = maybe else { return Ok(None) };
+                // The picker only needs keys, the mouse and resizes; nothing
+                // it does is left for the main loop to run.
+                app.handle(msg).await;
+            }
+            _ = sigterm.recv() => return Ok(None),
+            _ = sighup.recv() => return Ok(None),
+        }
+        if let Some(name) = app.state.chosen_account.take() {
+            return Ok(Some(name));
+        }
+        if app.state.quit || app.state.overlay.is_none() {
+            return Ok(None);
+        }
+    }
 }
 
 /// Draws a frame when the state changed. Called right after handling input so
@@ -1012,9 +1175,30 @@ fn locate_error_screen(error: &locate::LocateError) -> crate::app::state::ErrorS
 
 #[cfg(test)]
 mod tests {
-    use super::locate_error_screen;
+    use super::{AccountChoice, choose_account, locate_error_screen};
     use crate::bw::locate::LocateError;
+    use crate::config::Config;
     use std::path::PathBuf;
+
+    fn with_accounts(text: &str) -> Config {
+        Config::from_toml(text).unwrap().0
+    }
+
+    #[test]
+    fn the_account_comes_from_the_flag_or_the_only_one_configured() {
+        let none = Config::default();
+        assert_eq!(choose_account(&none, None), Ok(AccountChoice::Default));
+        assert!(choose_account(&none, Some("home")).unwrap_err().contains("no accounts"));
+
+        let one = with_accounts("[[accounts]]\nname = \"home\"\n");
+        assert_eq!(choose_account(&one, None), Ok(AccountChoice::Use(&one.accounts[0])));
+
+        let two = with_accounts("[[accounts]]\nname = \"home\"\n[[accounts]]\nname = \"work\"\n");
+        assert_eq!(choose_account(&two, None), Ok(AccountChoice::Ask));
+        assert_eq!(choose_account(&two, Some("work")), Ok(AccountChoice::Use(&two.accounts[1])));
+        let err = choose_account(&two, Some("play")).unwrap_err();
+        assert!(err.contains("home, work"), "{err}");
+    }
 
     #[test]
     fn a_missing_cli_lists_where_lazybw_looked() {
