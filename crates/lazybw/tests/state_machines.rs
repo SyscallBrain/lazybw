@@ -427,8 +427,8 @@ fn a_startup_error_is_not_replaced_by_the_cli_answer() {
     assert_eq!(s.session, SessionPhase::Starting);
 }
 
-#[test]
-fn a_retry_after_a_config_error_asks_for_a_restart_once_accounts_appear() {
+#[tokio::test]
+async fn a_retry_after_a_config_error_asks_for_a_restart_once_accounts_appear() {
     // Start-up skipped the account; a retry would start bw without one.
     let dir = tempfile::TempDir::new().unwrap();
     let file = dir.path().join("config.toml");
@@ -437,15 +437,20 @@ fn a_retry_after_a_config_error_asks_for_a_restart_once_accounts_appear() {
     s.paths = Paths { config_dir: dir.path().into(), state_dir: dir.path().into() };
     s.account_skipped = true;
     s.enter_session(SessionPhase::Failed(Box::new(error_screen("Configuration error"))));
-    let effects = keys(&mut s, "r");
-    assert!(!effects.iter().any(|e| matches!(e, Effect::StartBackend { .. })), "{effects:?}");
-    assert!(s.error().is_some_and(|e| !e.retry && e.title.contains("Restart")));
-
-    // Without accounts the retry starts bw as before.
-    std::fs::write(&file, "").unwrap();
-    s.enter_session(SessionPhase::Failed(Box::new(error_screen("Configuration error"))));
-    let effects = keys(&mut s, "r");
+    let mut app = lazybw::app::App::new(s);
+    // `update` itself only asks for the start; the effect reads the file.
+    let effects = update(&mut app.state, Msg::key("r").remove(0));
     assert!(effects.iter().any(|e| matches!(e, Effect::StartBackend { .. })), "{effects:?}");
+    app.run_effects(effects).await;
+    assert!(app.state.pending.is_empty());
+    assert!(app.state.error().is_some_and(|e| !e.retry && e.title.contains("Restart")));
+
+    // Without accounts the start goes ahead as before (and, with no bw in
+    // this test, ends on the usual "unavailable" screen).
+    std::fs::write(&file, "").unwrap();
+    app.state.enter_session(SessionPhase::Failed(Box::new(error_screen("Configuration error"))));
+    app.keys("r").await;
+    assert!(app.state.error().is_some_and(|e| e.title.contains("unavailable")));
 }
 
 #[test]

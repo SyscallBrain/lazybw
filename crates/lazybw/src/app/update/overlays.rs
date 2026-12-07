@@ -468,11 +468,6 @@ pub(crate) fn quick_open_action(state: &mut AppState, action: &Action) -> Vec<Ef
     Vec::new()
 }
 
-/// Whether the config file loads and lists `[[accounts]]`.
-fn lists_accounts(file: &std::path::Path) -> bool {
-    crate::config::Config::load(file).is_ok_and(|(config, _)| !config.accounts.is_empty())
-}
-
 pub(crate) fn error_key(state: &mut AppState, key: Key) -> Vec<Effect> {
     use crate::config::keymap::Code;
     if is_ctrl_c(key) {
@@ -480,25 +475,6 @@ pub(crate) fn error_key(state: &mut AppState, key: Key) -> Vec<Effect> {
     }
     match key.code {
         Code::Char('r') if state.error().is_some_and(|e| e.retry) => {
-            // The account is chosen only at start-up; once config.toml lists
-            // accounts, a retry would start `bw` without one.
-            if state.account_skipped && lists_accounts(&state.paths.config_file()) {
-                state.enter_session(SessionPhase::Failed(Box::new(
-                    crate::app::state::ErrorScreen {
-                        title: "Restart to choose an account".to_owned(),
-                        lines: vec![
-                            "config.toml lists accounts ([[accounts]]), and lazybw chooses"
-                                .to_owned(),
-                            "one only at start-up. Quit and start it again.".to_owned(),
-                        ],
-                        detail: Vec::new(),
-                        actions: "q quit".to_owned(),
-                        retry: false,
-                        open_file: None,
-                    },
-                )));
-                return Vec::new();
-            }
             state.enter_session(SessionPhase::Starting);
             let id = next_id(state);
             state.pending.insert(id, Pending::Starting);
