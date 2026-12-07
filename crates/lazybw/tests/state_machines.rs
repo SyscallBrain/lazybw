@@ -428,6 +428,27 @@ fn a_startup_error_is_not_replaced_by_the_cli_answer() {
 }
 
 #[test]
+fn a_retry_after_a_config_error_asks_for_a_restart_once_accounts_appear() {
+    // Start-up skipped the account; a retry would start bw without one.
+    let dir = tempfile::TempDir::new().unwrap();
+    let file = dir.path().join("config.toml");
+    std::fs::write(&file, "[[accounts]]\nname = \"home\"\n").unwrap();
+    let mut s = starting();
+    s.paths = Paths { config_dir: dir.path().into(), state_dir: dir.path().into() };
+    s.account_skipped = true;
+    s.enter_session(SessionPhase::Failed(Box::new(error_screen("Configuration error"))));
+    let effects = keys(&mut s, "r");
+    assert!(!effects.iter().any(|e| matches!(e, Effect::StartBackend { .. })), "{effects:?}");
+    assert!(s.error().is_some_and(|e| !e.retry && e.title.contains("Restart")));
+
+    // Without accounts the retry starts bw as before.
+    std::fs::write(&file, "").unwrap();
+    s.enter_session(SessionPhase::Failed(Box::new(error_screen("Configuration error"))));
+    let effects = keys(&mut s, "r");
+    assert!(effects.iter().any(|e| matches!(e, Effect::StartBackend { .. })), "{effects:?}");
+}
+
+#[test]
 fn a_cli_that_fails_to_start_shows_an_error_instead_of_spinning() {
     let mut s = starting();
     s.pending.insert(1, lazybw::app::state::Pending::Starting);

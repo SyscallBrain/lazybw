@@ -56,7 +56,8 @@ lazybw config --print-default  # print the full default file
 
 lazybw also checks the file on start. A mistake, such as a wrong value or a
 typo in a key binding, opens an error screen that names the file, the line
-and what is wrong. Unknown keys only produce a warning.
+and what is wrong. Unknown keys only produce a warning, except inside
+`[[accounts]]`, where an unknown key (a typo such as `datadir`) is an error.
 
 ## The options most people change
 

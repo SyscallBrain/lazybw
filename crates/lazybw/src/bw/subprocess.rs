@@ -39,33 +39,37 @@ pub const FALLBACK_IMPORT_FORMATS: &[&str] = &[
 /// The data directory of the account chosen at start-up, given to every `bw`
 /// as `BITWARDENCLI_APPDATA_DIR`. Set once, before the first `bw` starts, so
 /// that every child (`bw serve`, login, export…) talks to the same account.
-static DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
+/// Unset when no account was chosen; `None` when the account leaves
+/// `data_dir` empty, which means `bw`'s own default.
+static DATA_DIR: OnceLock<Option<PathBuf>> = OnceLock::new();
 
-/// Points every `bw` started from now on at `dir`. Only the first call
-/// counts: the account cannot change while lazybw runs.
-pub fn set_data_dir(dir: PathBuf) {
+/// Points every `bw` started from now on at `dir`, or at `bw`'s default
+/// directory when `dir` is `None`. Only the first call counts: the account
+/// cannot change while lazybw runs.
+pub fn set_data_dir(dir: Option<PathBuf>) {
     let _ = DATA_DIR.set(dir);
 }
 
 /// The base child environment, without any session key.
 #[must_use]
 pub fn child_env() -> Vec<(OsString, OsString)> {
-    env_for(std::env::vars_os(), DATA_DIR.get().map(PathBuf::as_path))
+    env_for(std::env::vars_os(), DATA_DIR.get().map(Option::as_deref))
 }
 
 /// The child environment built from `vars`: without `BW_SESSION`, with
-/// `NO_COLOR=1`, and with `BITWARDENCLI_APPDATA_DIR` replaced by `data_dir`
-/// when an account sets one.
+/// `NO_COLOR=1`, and with `BITWARDENCLI_APPDATA_DIR` following the account:
+/// inherited when none was chosen (`None`), removed when it has no
+/// directory (`Some(None)`), replaced when it has one.
 fn env_for(
     vars: impl Iterator<Item = (OsString, OsString)>,
-    data_dir: Option<&Path>,
+    account_dir: Option<Option<&Path>>,
 ) -> Vec<(OsString, OsString)> {
     let mut env: Vec<(OsString, OsString)> = vars
         .filter(|(key, _)| {
-            key != "BW_SESSION" && !(data_dir.is_some() && key == "BITWARDENCLI_APPDATA_DIR")
+            key != "BW_SESSION" && !(account_dir.is_some() && key == "BITWARDENCLI_APPDATA_DIR")
         })
         .collect();
-    if let Some(dir) = data_dir {
+    if let Some(Some(dir)) = account_dir {
         env.push((OsString::from("BITWARDENCLI_APPDATA_DIR"), dir.as_os_str().to_owned()));
     }
     env.push((OsString::from("NO_COLOR"), OsString::from("1")));
@@ -430,13 +434,19 @@ mod tests {
                 .collect::<Vec<_>>()
         };
 
-        let env = env_for(vars(), Some(Path::new("/accounts/home")));
+        let env = env_for(vars(), Some(Some(Path::new("/accounts/home"))));
         assert_eq!(data_dirs(&env), vec![OsString::from("/accounts/home")]);
         assert!(env.iter().any(|(k, v)| k == "HOME" && v == "/home/me"));
 
         // Without an account the inherited value is passed on unchanged.
         let env = env_for(vars(), None);
         assert_eq!(data_dirs(&env), vec![OsString::from("/inherited")]);
+
+        // An account without a directory gets bw's default, not the
+        // inherited one.
+        let env = env_for(vars(), Some(None));
+        assert!(data_dirs(&env).is_empty());
+        assert!(env.iter().any(|(k, v)| k == "HOME" && v == "/home/me"));
     }
 
     #[test]

@@ -114,10 +114,11 @@ fn choose_account<'a>(
 /// path to look for.
 fn apply_account(config: &Config, account: Option<&crate::config::AccountConfig>) -> String {
     let Some(account) = account else { return config.bw.path.clone() };
-    if !account.data_dir.trim().is_empty() {
-        let dir = crate::app::update::shellexpand_home(account.data_dir.trim());
-        crate::bw::subprocess::set_data_dir(PathBuf::from(dir));
-    }
+    let data_dir = account.data_dir.trim();
+    crate::bw::subprocess::set_data_dir(
+        (!data_dir.is_empty())
+            .then(|| PathBuf::from(crate::app::update::shellexpand_home(data_dir))),
+    );
     if account.bw_path.trim().is_empty() {
         config.bw.path.clone()
     } else {
@@ -527,6 +528,7 @@ async fn run_tui_async(requested_account: Option<String>) -> color_eyre::Result<
     // The account decides `bw`'s data directory (and maybe which `bw`), so
     // it is settled before anything starts `bw`.
     let account = if app.state.error().is_some() {
+        app.state.account_skipped = true;
         None
     } else {
         match choose_account(&config, requested_account.as_deref()) {
