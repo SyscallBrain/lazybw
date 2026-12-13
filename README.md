@@ -31,6 +31,9 @@ CLI in the background and leaves all vault cryptography to it.
 
 - Log in with email and password (including two-step login), single sign-on
   or an API key; unlock, lock, sync, and lock automatically when idle.
+- Several Bitwarden accounts, each in its own `bw` data directory. With two
+  or more configured, lazybw asks which one to open at start-up;
+  `--account` skips the picker.
 - Logins, secure notes, cards, identities and SSH keys, browsed by type or by
   nested folder, with fuzzy search, search qualifiers and a `Ctrl-p` finder.
 - Copy any field with `y` keys, with configurable clipboard clearing.

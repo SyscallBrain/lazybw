@@ -103,6 +103,13 @@ Below 60 cols popups become full screen.
 ```
 Logo in `accent`, diamond in `type.note`. Shown at most until `bw serve` answers.
 
+With two or more `[[accounts]]` in `config.toml`, an account picker (`PickerState`
+with `PickerKind::Account`) opens over this screen *before* lazybw looks for
+`bw`; `Esc` quits. The chosen account's `data_dir` becomes
+`BITWARDENCLI_APPDATA_DIR` for every `bw` child (`bw/subprocess.rs`), and its
+optional `bw_path` decides which CLI to run. The account is fixed while
+lazybw runs.
+
 ### 4.2 Error screens
 
 ```
