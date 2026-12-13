@@ -2,6 +2,7 @@
 
 ```text
 lazybw                          start the interface
+lazybw --account NAME           start with this account from [[accounts]]
 lazybw --version                print the version
 lazybw --help                   print help
 ```
@@ -11,7 +12,8 @@ lazybw --help                   print help
 Prints what lazybw found: the `bw` path, its version and the features it
 enables, the login state, the clipboard backend, the terminal size and colour
 depth, and the configuration, state and log paths. Inside tmux it also
-reminds you about `extended-keys`.
+reminds you about `extended-keys`. With several `[[accounts]]`,
+`lazybw --account NAME doctor` reports on that account.
 
 ## `lazybw keys`
 

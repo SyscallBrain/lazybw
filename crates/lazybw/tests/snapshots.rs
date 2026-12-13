@@ -192,6 +192,28 @@ fn starting_screen() {
 }
 
 #[test]
+fn account_picker_at_start_up() {
+    // Shown before bw is looked for, so neither its path nor its version is
+    // known yet.
+    let mut state = state("tokyonight-night");
+    state.screen = Screen::Starting;
+    state.session = SessionPhase::Starting;
+    let entry = |name: &str, note: &str| PickerEntry {
+        label: name.into(),
+        note: note.into(),
+        filter: name.into(),
+        value: name.into(),
+        accelerator: None,
+    };
+    state.open(PickerState::new(
+        "Account",
+        PickerKind::Account,
+        vec![entry("personal", "~/.config/bw-personal"), entry("work", "bw default")],
+    ));
+    insta::assert_snapshot!("account_picker_120x36", render(&state, 120, 36));
+}
+
+#[test]
 fn vault_screen_wide() {
     let mut state = state("tokyonight-night");
     state.focus = lazybw::app::state::Focus::Detail;

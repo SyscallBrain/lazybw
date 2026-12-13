@@ -2,7 +2,8 @@
 //! and the health report.
 //!
 //! Environment hygiene is applied to every child (bw-integration.md §2):
-//! `BW_SESSION` is removed unless explicitly passed, `NO_COLOR=1` is set and
+//! `BW_SESSION` is removed unless explicitly passed, `NO_COLOR=1` is set,
+//! `BITWARDENCLI_APPDATA_DIR` follows the chosen account (`[[accounts]]`) and
 //! non-interactive commands add `--nointeraction --response`.
 
 use crate::bw::envelope::StatusTemplate;
@@ -10,8 +11,9 @@ use crate::bw::envelope::{BwError, Envelope};
 use crate::bw::models::{HealthEntry, Status};
 use serde_json::Value;
 use std::ffi::OsString;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::OnceLock;
 use std::time::Duration;
 use tokio::process::Command;
 
@@ -34,11 +36,42 @@ pub const FALLBACK_IMPORT_FORMATS: &[&str] = &[
     "passwordbossjson",
 ];
 
+/// The data directory of the account chosen at start-up, given to every `bw`
+/// as `BITWARDENCLI_APPDATA_DIR`. Set once, before the first `bw` starts, so
+/// that every child (`bw serve`, login, export…) talks to the same account.
+/// Unset when no account was chosen; `None` when the account leaves
+/// `data_dir` empty, which means `bw`'s own default.
+static DATA_DIR: OnceLock<Option<PathBuf>> = OnceLock::new();
+
+/// Points every `bw` started from now on at `dir`, or at `bw`'s default
+/// directory when `dir` is `None`. Only the first call counts: the account
+/// cannot change while lazybw runs.
+pub fn set_data_dir(dir: Option<PathBuf>) {
+    let _ = DATA_DIR.set(dir);
+}
+
 /// The base child environment, without any session key.
 #[must_use]
 pub fn child_env() -> Vec<(OsString, OsString)> {
-    let mut env: Vec<(OsString, OsString)> =
-        std::env::vars_os().filter(|(key, _)| key != "BW_SESSION").collect();
+    env_for(std::env::vars_os(), DATA_DIR.get().map(Option::as_deref))
+}
+
+/// The child environment built from `vars`: without `BW_SESSION`, with
+/// `NO_COLOR=1`, and with `BITWARDENCLI_APPDATA_DIR` following the account:
+/// inherited when none was chosen (`None`), removed when it has no
+/// directory (`Some(None)`), replaced when it has one.
+fn env_for(
+    vars: impl Iterator<Item = (OsString, OsString)>,
+    account_dir: Option<Option<&Path>>,
+) -> Vec<(OsString, OsString)> {
+    let mut env: Vec<(OsString, OsString)> = vars
+        .filter(|(key, _)| {
+            key != "BW_SESSION" && !(account_dir.is_some() && key == "BITWARDENCLI_APPDATA_DIR")
+        })
+        .collect();
+    if let Some(Some(dir)) = account_dir {
+        env.push((OsString::from("BITWARDENCLI_APPDATA_DIR"), dir.as_os_str().to_owned()));
+    }
     env.push((OsString::from("NO_COLOR"), OsString::from("1")));
     env
 }
@@ -383,6 +416,37 @@ mod tests {
         unsafe {
             std::env::remove_var("BW_SESSION");
         }
+    }
+
+    #[test]
+    fn account_data_dir_replaces_the_inherited_one() {
+        let vars = || {
+            vec![
+                (OsString::from("HOME"), OsString::from("/home/me")),
+                (OsString::from("BITWARDENCLI_APPDATA_DIR"), OsString::from("/inherited")),
+            ]
+            .into_iter()
+        };
+        let data_dirs = |env: &[(OsString, OsString)]| {
+            env.iter()
+                .filter(|(k, _)| k == "BITWARDENCLI_APPDATA_DIR")
+                .map(|(_, v)| v.clone())
+                .collect::<Vec<_>>()
+        };
+
+        let env = env_for(vars(), Some(Some(Path::new("/accounts/home"))));
+        assert_eq!(data_dirs(&env), vec![OsString::from("/accounts/home")]);
+        assert!(env.iter().any(|(k, v)| k == "HOME" && v == "/home/me"));
+
+        // Without an account the inherited value is passed on unchanged.
+        let env = env_for(vars(), None);
+        assert_eq!(data_dirs(&env), vec![OsString::from("/inherited")]);
+
+        // An account without a directory gets bw's default, not the
+        // inherited one.
+        let env = env_for(vars(), Some(None));
+        assert!(data_dirs(&env).is_empty());
+        assert!(env.iter().any(|(k, v)| k == "HOME" && v == "/home/me"));
     }
 
     #[test]

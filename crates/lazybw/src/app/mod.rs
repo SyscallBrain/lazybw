@@ -88,6 +88,30 @@ impl App {
                     }
                 }
                 Effect::StartBackend { id } => {
+                    // The account is chosen only at start-up; once config.toml
+                    // lists accounts, a `bw` started without one could open
+                    // the wrong vault.
+                    if self.state.account_skipped
+                        && lists_accounts(&self.state.paths.config_file()).await
+                    {
+                        self.state.pending.remove(&id);
+                        self.state.enter_session(state::SessionPhase::Failed(Box::new(
+                            state::ErrorScreen {
+                                title: "Restart to choose an account".to_owned(),
+                                lines: vec![
+                                    "config.toml lists accounts ([[accounts]]), and lazybw"
+                                        .to_owned(),
+                                    "chooses one only at start-up. Quit and start it again."
+                                        .to_owned(),
+                                ],
+                                detail: Vec::new(),
+                                actions: "q quit".to_owned(),
+                                retry: false,
+                                open_file: None,
+                            },
+                        )));
+                        continue;
+                    }
                     self.ensure_backend().await;
                     let sent = match &self.backend {
                         Some(backend) => {
@@ -255,6 +279,15 @@ pub fn load_command_history(state: &mut AppState) {
         text.lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_owned).collect();
     let skip = lines.len().saturating_sub(crate::app::update::HISTORY_LIMIT);
     state.command_history = lines.into_iter().skip(skip).collect();
+}
+
+/// Whether the config file reads, parses and lists `[[accounts]]`.
+async fn lists_accounts(file: &std::path::Path) -> bool {
+    match tokio::fs::read_to_string(file).await {
+        Ok(text) => crate::config::Config::from_toml(&text)
+            .is_ok_and(|(config, _)| !config.accounts.is_empty()),
+        Err(_) => false,
+    }
 }
 
 /// Builds a state for tests: fixed clock, memory clipboard, no backend.

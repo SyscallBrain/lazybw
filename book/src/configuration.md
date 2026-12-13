@@ -56,7 +56,8 @@ lazybw config --print-default  # print the full default file
 
 lazybw also checks the file on start. A mistake, such as a wrong value or a
 typo in a key binding, opens an error screen that names the file, the line
-and what is wrong. Unknown keys only produce a warning.
+and what is wrong. Unknown keys only produce a warning, except inside
+`[[accounts]]`, where an unknown key (a typo such as `datadir`) is an error.
 
 ## The options most people change
 
@@ -87,3 +88,27 @@ variable, then on your `PATH`. Set `bw.path` if you keep several versions.
 By default lazybw ignores a `BW_SESSION` variable in the environment and asks
 you to unlock. Set `bw.inherit_session = true` to reuse an existing session
 instead.
+
+## Several accounts
+
+`bw` keeps one logged-in account per data directory (the
+`BITWARDENCLI_APPDATA_DIR` variable). To use more than one account, give each
+its own directory in an `[[accounts]]` table:
+
+```toml
+[[accounts]]
+name = "personal"
+data_dir = "~/.config/bw-personal"
+
+[[accounts]]
+name = "work"                  # no data_dir: bw's default directory
+```
+
+With two or more accounts, lazybw asks which one to open when it starts;
+`Esc` quits. `lazybw --account work` opens one directly. With a single
+account, lazybw uses it without asking.
+
+Each account can also set `bw_path`, for an account whose server needs a
+particular version of the CLI; empty means `bw.path`. The account is fixed
+while lazybw runs: to switch, quit and start again. The first time you open an
+account, lazybw shows the login screen, as on a [first run](first-run.md).

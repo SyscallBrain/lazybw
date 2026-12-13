@@ -29,6 +29,7 @@ use overlays::*;
 pub use settings::*;
 use tools::*;
 pub use vault::*;
+pub(crate) use wizards::shellexpand_home;
 use wizards::*;
 
 use crate::app::effect::Effect;
